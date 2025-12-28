@@ -1,0 +1,24 @@
+# Leiningen / Boot / Clojure CLI
+target/
+classes/
+checkouts/
+profiles.clj
+boot.properties
+.nrepl-port
+.cpcache/
+.clj-kondo/
+
+# Mac
+.DS_Store
+
+# Editors
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Docker
+clamav_db/
+/.clj-kondo/
+/.cpcache/
+/.idea/
