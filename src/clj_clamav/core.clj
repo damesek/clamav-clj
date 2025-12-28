@@ -1,6 +1,5 @@
 (ns clj-clamav.core
-  (:require [clj-clamav.protocol :as proto]
-            [clojure.java.io :as io])
+  (:require [clj-clamav.protocol :as proto])
   (:import [xyz.capybara.clamav ClamavClient]
            [xyz.capybara.clamav.commands.scan.result ScanResult$OK ScanResult$VirusFound]))
 
@@ -54,6 +53,7 @@
        :clean    {:status :ok}
        :infected {:status :infected :viruses ["MOCK-TEST-VIRUS"]}
        :fail     {:status :error :message "Mock error"}
+       :down     {:status :error :message "Mock: ClamAV is down"}
        (if (map? *mock-mode*) *mock-mode* {:status :ok}))
      (let [c (or (:client opts) *client* (client opts))] 
        (with-open [in (proto/as-input-stream input)]

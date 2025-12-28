@@ -67,7 +67,7 @@ By default, it connects to `localhost:3310`. You can pass options:
 
 ### 2. Ring Middleware
 
-Protect your endpoints automatically. If a virus is found, the middleware intercepts the request and returns a 400 Bad Request (customizable), so your handler never processes the infected file.
+Protect your endpoints automatically. If a virus is found, the middleware intercepts the request and returns a 400 Bad Request (customizable), so your handler never processes the infected file. If the scan fails (e.g., ClamAV is down), the middleware retries 3 times by default and then calls `:on-scan-error` (defaults to re-throwing).
 
 ```clojure
 (ns my-app.server
@@ -77,7 +77,18 @@ Protect your endpoints automatically. If a virus is found, the middleware interc
 (def app
   (-> my-handler
       ;; Scans the "file" field in multipart-params
-      (clam-mw/wrap-virus-scan {:field "file"})))
+      (clam-mw/wrap-virus-scan
+        {:field "file"
+         :scan-attempts 3
+         :retry-delay-ms 0
+         ;; Customize the virus response
+         :on-virus (fn [_req viruses]
+                    {:status 400
+                     :headers {"Content-Type" "application/edn"}
+                     :body (pr-str {:error "Virus found" :viruses viruses})})
+         ;; Customize scan failures (after retries)
+         :on-scan-error (fn [_req _ex]
+                          {:status 503 :body "ClamAV unavailable"})})))
 ```
 
 ### 3. Testing (Mock Mode)
