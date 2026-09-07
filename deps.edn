@@ -1,8 +1,12 @@
 {:paths ["src" "resources"]
- :deps {org.clojure/clojure {:mvn/version "1.12.3"}
-        xyz.capybara/clamav-client {:mvn/version "2.1.2"}}
+ :deps {org.clojure/clojure {:mvn/version "1.12.3"}}
  :aliases
  {:test {:extra-paths ["test" "dev"]
-         :extra-deps  {org.slf4j/slf4j-nop {:mvn/version "2.0.17"}}
-         :main-opts   ["-m" "run-tests"]}
-  :dev  {:extra-paths ["dev"]}}}
+         :main-opts ["-m" "run-tests"]}
+  :integration {:extra-paths ["test" "dev"]
+                :main-opts ["-m" "run-tests" "integration"]}
+  :bench {:extra-paths ["test" "dev"]
+          :main-opts ["-m" "bench"]}
+  :legacy-bench {:extra-deps {xyz.capybara/clamav-client {:mvn/version "2.1.2"}
+                             org.slf4j/slf4j-nop {:mvn/version "2.0.17"}}}
+  :dev {:extra-paths ["dev"]}}}

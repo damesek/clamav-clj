@@ -95,22 +95,3 @@
         (is (= {:status 200 :body "ok"}
                (app {:multipart-params {"file" {:tempfile (java.io.File. "x")}}})))
         (is (= 3 @calls))))))
-
-(defn clamav-available? []
-  (clam/ping!))
-
-(deftest integration-test
-  (if (clamav-available?)
-    (testing "Real ClamAV scan"
-      (is (true? (clam/ping!)))
-      
-      (testing "Clean byte array"
-        (is (= {:status :ok} (clam/scan! (.getBytes "Clean text")))))
-      
-      (testing "EICAR test string as bytes"
-        (let [eicar "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-              res (clam/scan! (.getBytes eicar))]
-          (is (= :infected (:status res)))
-          (is (re-find #"(?i)EICAR" (first (:viruses res)))))))
-    
-    (println "WARN: ClamAV not available, skipping integration tests.")))

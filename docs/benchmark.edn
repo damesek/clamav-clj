@@ -1,0 +1,12 @@
+[
+{:java "21.0.8", :os "Mac OS X", :arch "aarch64", :kind :loopback-no-antivirus-engine}
+{:case :legacy-capybara-2.1.2, :payload-bytes 1024, :iterations-per-sample 100, :samples 7, :ops-per-second 9120.031008105429, :mib-per-second 8.906280281352958, :ms-per-op 0.10964874999999999, :bytes-per-op 169056/25}
+{:case :native-standalone, :payload-bytes 1024, :iterations-per-sample 100, :samples 7, :ops-per-second 7900.5322983636015, :mib-per-second 7.715363572620705, :ms-per-op 0.12657375, :bytes-per-op 78372/5}
+{:case :native-session, :payload-bytes 1024, :iterations-per-sample 100, :samples 7, :ops-per-second 27070.009812878558, :mib-per-second 26.435556457889216, :ms-per-op 0.03694125, :bytes-per-op 24724/5}
+{:case :legacy-capybara-2.1.2, :payload-bytes 1048576, :iterations-per-sample 12, :samples 7, :ops-per-second 1217.1826016324649, :mib-per-second 1217.1826016324649, :ms-per-op 0.8215694166666667, :bytes-per-op 106124/3}
+{:case :native-standalone, :payload-bytes 1048576, :iterations-per-sample 12, :samples 7, :ops-per-second 3243.0968656279565, :mib-per-second 3243.0968656279565, :ms-per-op 0.30834725, :bytes-per-op 246608/3}
+{:case :native-session, :payload-bytes 1048576, :iterations-per-sample 12, :samples 7, :ops-per-second 4183.856797738765, :mib-per-second 4183.856797738765, :ms-per-op 0.2390139166666667, :bytes-per-op 20708/3}
+{:case :legacy-capybara-2.1.2, :payload-bytes 8388608, :iterations-per-sample 12, :samples 7, :ops-per-second 144.71220167941405, :mib-per-second 1157.6976134353124, :ms-per-op 6.9102673333333335, :bytes-per-op 707852/3}
+{:case :native-standalone, :payload-bytes 8388608, :iterations-per-sample 12, :samples 7, :ops-per-second 529.553872044957, :mib-per-second 4236.430976359656, :ms-per-op 1.888382, :bytes-per-op 95702}
+{:case :native-session, :payload-bytes 8388608, :iterations-per-sample 12, :samples 7, :ops-per-second 616.3064518092267, :mib-per-second 4930.451614473814, :ms-per-op 1.6225694166666667, :bytes-per-op 58352/3}
+]

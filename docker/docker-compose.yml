@@ -1,20 +1,11 @@
 services:
   clamav:
-    image: clamav/clamav:latest
-    platform: linux/amd64
-    container_name: clamav_server
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4.6}
     ports:
-      - "3310:3310"
-    environment:
-      - CLAMD_CONF_TCPSocket=3310
+      - "127.0.0.1:3310:3310"
     volumes:
       - clamav_db:/var/lib/clamav
-    healthcheck:
-      test: ["CMD", "clamdscan", "test"] # Egyszerű ping teszt
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s # Adunk időt az adatbázis frissítésre indításkor
+    # Inherit the official image's clamdcheck.sh PING health check and startup grace.
 
 volumes:
   clamav_db:

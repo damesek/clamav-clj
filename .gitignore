@@ -6,7 +6,6 @@ profiles.clj
 boot.properties
 .nrepl-port
 .cpcache/
-.clj-kondo/
 
 # Mac
 .DS_Store
@@ -19,6 +18,8 @@ boot.properties
 
 # Docker
 clamav_db/
-/.clj-kondo/
 /.cpcache/
 /.idea/
+
+# Keep lint configuration, ignore generated caches
+.clj-kondo/.cache/

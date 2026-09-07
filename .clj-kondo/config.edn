@@ -1,0 +1,1 @@
+{:hooks {:analyze-call {clj-clamav.test-server/with-server hooks.clamav/with-server}}}

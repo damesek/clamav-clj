@@ -1,183 +1,130 @@
 # ClamAV-CLJ
 
-An idiomatic, modern Clojure wrapper for ClamAV.
+Clojure client for the ClamAV `clamd` daemon. Supports streaming scans, TCP and
+Unix sockets, reusable sessions, parallel batches and Ring upload middleware.
+Requires **JDK 17+** and **Clojure 1.12**. No additional runtime dependencies.
 
-It provides a simple API to scan files, streams, or byte arrays for viruses, includes a **Ring Middleware** for automatic file upload scanning, and offers a **Mock mode** for easy testing without a running ClamAV instance.
+## Installation and tests
 
-## Features
-
-- 🛡️ **Ring Middleware**: Drop-in protection for file uploads.
-- 🧪 **Mock Mode**: Test your application logic without running ClamAV (supports clean, infected, and error simulation).
-- 🔌 **Polymorphic Input**: Scan `java.io.File`, `java.io.InputStream`, `byte[]`, or file paths (`String`) seamlessly.
-- ☕ **Stable Backend**: Built on top of the `xyz.capybara/clamav-client` Java library.
-
-## Prerequisites
-
-You need a running ClamAV server listening on a TCP port (default: 3310).
-
-### Docker (Recommended)
-
-```bash
-# Start ClamAV using the included Docker Compose file
-docker compose -f docker/docker-compose.yml up -d
-```
-
-## Installation
-
-Add the following to your `deps.edn`:
+Add the repository as a local dependency:
 
 ```clojure
-{:deps {local/clj-clamav {:local/root "."}}} 
-;; Or if hosted on git:
-;; io.github.username/clj-clamav {:git/tag "..." :git/sha "..."}
+{:deps {local/clj-clamav {:local/root "/path/to/calmav-clj"}}}
 ```
 
-## Usage
+```sh
+clojure -M:test                                         # unit and socket tests
+clj-kondo --lint src test dev                           # optional lint
 
-### 1. Core API
+docker compose -f docker/docker-compose.yml up -d --wait
+clojure -M:integration                                  # requires a running daemon
+```
 
-The core namespace provides `scan!` and `ping!`.
+Integration tests accept `CLAMAV_HOST`, `CLAMAV_PORT` or `CLAMAV_SOCKET`.
+The Docker service binds localhost and retains its signature database.
+
+## Clojure API
 
 ```clojure
-(ns my-app.core
-  (:require [clj-clamav.core :as clam]))
+(require '[clj-clamav.core :as clam])
 
-;; Check connection
-(clam/ping!) ;; => true
+(def av (clam/client {:host "127.0.0.1" :port 3310 :timeout-ms 60000}))
 
-;; Scan a file path
-(clam/scan! "path/to/file.txt") 
+(clam/ping! {:client av})                          ; => true
+(clam/scan! "document.pdf" {:client av})           ; local file, streamed to clamd
+(clam/scan! (.getBytes "hello" "UTF-8") {:client av})
 ;; => {:status :ok}
+;; or {:status :infected :viruses ["Eicar-Test-Signature"]}
+;; or {:status :error :message "..."}
 
-;; Scan an InputStream or Byte Array
-(clam/scan! my-input-stream)
+(with-open [s (clam/session {:client av})]
+  (binding [clam/*client* s]
+    (clam/scan! "one.pdf")
+    (clam/scan! "two.pdf")))
 
-;; Handling infected files
-(clam/scan! infected-file) 
-;; => {:status :infected
-;;     :viruses ["Eicar-Test-Signature"]}
+(clam/scan-many! ["one.pdf" "two.pdf"] {:client av :parallelism 4})
+;; => [{:index 0 :result {:status :ok}} ...]
 ```
 
-**Configuration:**
-By default, it connects to `localhost:3310`. You can pass options:
+`scan!` accepts `File`, `Path`, local path strings, byte arrays, `InputStream`
+and custom `Scannable` implementations. Borrowed streams remain open; use
+`:close-input? true` to transfer ownership. Transport/local I/O failures throw;
+only `:status :ok` is a clean result.
+
+Clients are immutable and safe to share. Sessions reuse one connection and
+serialize requests; parallel batches use bounded independent connections and
+return results in input order. Batches require finite inputs.
+
+| API | Example |
+| --- | --- |
+| Stream local content | `(clam/scan! input {:client av})` |
+| Scan an absolute path on the daemon host | `(clam/scan-path! "/srv/uploads" {:client av :mode :multiscan})` |
+| Ordered parallel scans | `(clam/scan-many! inputs {:client av :parallelism 4})` |
+| Reuse a connection | `(clam/session {:client av})` — close with `with-open` |
+| Health / version / supported commands | `clam/ping!` / `clam/version!` / `clam/commands!` |
+| Diagnostic text | `(clam/stats! {:client av})` |
+| Request database reload | `(clam/reload! {:client av})` |
+| Database self-check, version-dependent | `(clam/self-check! {:client av})` |
+| Explicit daemon shutdown | `(clam/shutdown! {:client av})` |
+
+Path modes: `:scan`, `:contscan` (default), `:multiscan`, `:allmatchscan`.
+Sessions support `scan!`, `ping!`, `version!` and `commands!`.
+
+Client defaults: `localhost:3310`, 3 s connect deadline, 60 s request I/O deadline,
+64 KiB chunks, 25 MiB upload limit and 4 MiB response limit. Set `:socket-path`
+for Unix sockets and `:max-stream-bytes` to match the daemon's `StreamMaxLength`.
+Explicit/bound client configuration takes precedence over inline connection options.
+DNS, blocking source reads and session lock acquisition are outside the I/O deadline.
+
+## Ring and mocks
 
 ```clojure
-(clam/scan! file {:host "clamav-server" :port 3310})
-```
-
-### 2. Ring Middleware
-
-Protect your endpoints automatically. If a virus is found, the middleware intercepts the request and returns a 400 Bad Request (customizable), so your handler never processes the infected file. If the scan fails (e.g., ClamAV is down), the middleware retries 3 times by default and then calls `:on-scan-error` (defaults to re-throwing).
-
-```clojure
-(ns my-app.server
-  (:require [clj-clamav.middleware :as clam-mw]
-            [ring.adapter.jetty :as jetty]))
+(require '[clj-clamav.middleware :as av-mw]
+         '[clj-clamav.mock :as mock]
+         '[ring.middleware.multipart-params :refer [wrap-multipart-params]])
 
 (def app
-  (-> my-handler
-      ;; Scans the "file" field in multipart-params
-      (clam-mw/wrap-virus-scan
-        {:field "file"
-         :scan-attempts 3
-         :retry-delay-ms 0
-         ;; Customize the virus response
-         :on-virus (fn [_req viruses]
-                    {:status 400
-                     :headers {"Content-Type" "application/edn"}
-                     :body (pr-str {:error "Virus found" :viruses viruses})})
-         ;; Customize scan failures (after retries)
-         :on-scan-error (fn [_req _ex]
-                          {:status 503 :body "ClamAV unavailable"})})))
+  (-> handler
+      (av-mw/wrap-virus-scan
+        {:fields :all :scan-opts {:client av}
+         :on-scan-error (fn [_ _] {:status 503 :body "Scanner unavailable"})})
+      wrap-multipart-params))
+
+(mock/with-clamav :infected (clam/scan! "not-opened"))
 ```
 
-### 3. Testing (Mock Mode)
+Multipart parsing runs before scanning. The synchronous middleware supports
+`:tempfile` and `:bytes` stores; default field is `"file"`. Infections return HTTP
+400 by default; scan errors throw unless handled. Replayable inputs retry up to
+three times; streams are never retried. Mock modes: `:clean`, `:infected`, `:fail`,
+`:down` or a result map. Your application supplies Ring.
 
-Don't let CI fail because ClamAV isn't running. Use the `mock` namespace.
+Clamd controls signatures, archive handling and engine limits. Keep its
+unauthenticated TCP endpoint on trusted networks. FILDES and embedded libclamav
+are not implemented. See the [API guide](docs/API.md), [audit](docs/AUDIT.md)
+and [migration notes](docs/MIGRATION.md). License: EPL-2.0, copyright © 2025.
 
-```clojure
-(ns my-app.test
-  (:require [clojure.test :refer :all]
-            [clj-clamav.core :as clam]
-            [clj-clamav.mock :as mock]))
+## Benchmark
 
-(deftest my-upload-test
-  ;; Simulate a CLEAN scan
-  (mock/with-clamav :clean
-    (is (= {:status :ok} (clam/scan! "any-file"))))
+Measured 2026-09-07 on macOS arm64, Temurin 21.0.8. Real loopback INSTREAM
+transport, **without an antivirus engine**. Seven warmed samples; median
+milliseconds per operation. Payload allocation is excluded.
 
-  ;; Simulate an INFECTED file
-  (mock/with-clamav :infected
-    (let [result (clam/scan! "any-file")]
-      (is (= :infected (:status result))))))
+| Payload | Capybara 2.1.2 | ClamAV-CLJ | ClamAV-CLJ session |
+| --- | ---: | ---: | ---: |
+| 1 KiB | 0.110 ms | 0.127 ms | **0.037 ms** |
+| 1 MiB | 0.822 ms | 0.308 ms | **0.239 ms** |
+| 8 MiB | 6.910 ms | 1.888 ms | **1.623 ms** |
+
+Standalone transfers are **2.66× / 3.66× faster** at 1 / 8 MiB. At 1 KiB,
+standalone calls are approximately 15% slower; sessions are **2.97× faster**
+than Capybara. At 8 MiB, sessions reduce measured client-thread allocations by
+about **92%**. These local measurements do not measure virus-scanning throughput.
+
+```sh
+clojure -M:bench                 # current client
+clojure -M:bench:legacy-bench    # include Capybara comparison
 ```
 
-## Running Tests
-
-✦ 1. Automated Tests (CLI)
-This is the fastest way to verify functionality. Run the following command in the project root:
-
-
-```bash
-clj -M:test
-```
-This executes:
-- Mock Tests (without network access).
-- Protocol Tests (type conversions).
-- Integration Tests (if Docker is running, it attempts to scan the EICAR test string and clean content).
-
-
-✦ 2. Manual Tests (REPL)
-If you prefer to test "manually," start a REPL:
-
-```bash
-clj
-```
-
-Then copy and paste the following commands sequentially:
-
-```clojure
-
-;; Load namespaces
-(require '[clj-clamav.core :as clam])
-(require '[clj-clamav.mock :as mock])
-
-;; 1. Check connection (Docker must be running!)
-(clam/ping!)
-;; => true (if clamav is running), false (if not)
-
-;; 2. Clean scan (scanning the README file itself)
-(clam/scan! "README.md")
-;; => {:status :ok}
-
-;; 3. Virus scan (EICAR test string)
-;; Warning: Do not write this string to a file, as your Mac's antivirus will delete it immediately!
-;; This is why we send it as a byte array from memory.
-(def eicar "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
-(clam/scan! (.getBytes eicar))
-;; => {:status :infected, :viruses ["Eicar-Test-Signature"]}
-;; 4. Try Mock Mode (works even if Docker is stopped)
-
-(mock/with-clamav :clean
-  (clam/scan! "non-existent-file.txt"))
-;; => {:status :ok}
-
-```
-
-Managing Docker
-If you need to restart or stop the ClamAV server:
-```bash
-# Start (in detached mode)
-docker compose -f docker/docker-compose.yml up -d
-
-# Follow logs (to see incoming scan requests)
-docker compose -f docker/docker-compose.yml logs -f
-
-# Stop
-docker compose -f docker/docker-compose.yml down
-```
-
-## License
-
-Copyright © 2025
-Distributed under the Eclipse Public License version 2.0.
+See [methodology and allocation results](docs/PERFORMANCE.md) and
+[raw measurements](docs/benchmark.edn).
